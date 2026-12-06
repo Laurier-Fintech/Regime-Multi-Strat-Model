@@ -85,6 +85,7 @@ recorded in [the 2026-11-23 release notes](SLEEVE_RELEASE_2026-11-23.md).
 ## Sprint 3: v2.0 (sleeves on) and tuning
 
 ### Sleeves on (v2.0)
+- [ ] Handshake agreed with Jacob: [HANDSHAKE.md](HANDSHAKE.md) (context, IDs, model-priced chain, adapters, who builds what)
 - [ ] `Portfolio/snapshots.py`: Jacob's `EquityPortfolioSnapshot` from our positions / ledger (pseudocode written)
 - [ ] `Portfolio/lifecycle.py`: option expiry and assignment for the wheel (pseudocode written)
 - [ ] Simulated broker prices options from the implied-vol grid (`is_model_priced`), per-contract fees
@@ -98,6 +99,14 @@ recorded in [the 2026-11-23 release notes](SLEEVE_RELEASE_2026-11-23.md).
 - [ ] Turnover went 2.5× → 4.2× with z-scores: z-scores are relative, so a small VIX rise after a calm year reads "stressed"
 - [ ] Add `vix_term` back to the stress model once Bloomberg VIX3M history (2008) is loaded
 - [ ] `credit_spread_chg_20d` is a 20-*month* change in 1994–97 (Bloomberg monthly then); only matters for pre-2000 runs
+
+### Simulated-data stress test (Armaan, after v2.0 runs end to end)
+Run the system on market paths it has never seen, to check it isn't just a lucky fit to 2008 / 2020 / 2022.
+- [ ] Block bootstrap first: reshuffle real history in ~1-month blocks (keeps real cross-asset links, little code)
+- [ ] Monte Carlo: regime-switching jump diffusion (hidden calm/stressed Markov chain; each state has its own drift,
+      vol and jump rate, Merton jumps). Plain GBM won't do: it has no regimes for the HMM to find
+- [ ] Simulate everything the system reads together with the regime: SPY/QQQ/TLT/GLD, VIX, credit spread, IV grid
+- [ ] Run many paths through the backtest; report the spread of return, vol, worst drop and Sharpe vs the real-history run
 
 ### Data and live
 - [ ] Clean implied-vol glitch cells (~107 candidates on 29 dates)
