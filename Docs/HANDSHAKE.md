@@ -87,6 +87,7 @@ get_snapshot(*, sleeve_id, as_of) -> EquityPortfolioSnapshot
 - **OTM:** option closes at 0, `fill_type="expiry"`.
 - **ITM, physical (ETFs):** the option closes at 0 (`"assignment"` if short, `"exercise"` if long), plus a share fill at the strike × 100 per contract. The share fill gets the **same strategy_id/group_id**, so the wheel knows the shares are its own.
 - **ITM, cash-settled (spx/ndx):** the option closes at intrinsic value, `fill_type` as above.
+- **Splits:** held options are carried as adjusted contracts (§13.2).
 - Each event is also an `EquityLifecycleEvent`:
   - `event_id = fill_id`
   - `event_type` ∈ {`expiry`, `assignment`, `exercise`}
@@ -130,14 +131,14 @@ get_snapshot(*, sleeve_id, as_of) -> EquityPortfolioSnapshot
 - A sleeve that raises (missing data, unfitted model) **stops the run**, with the day and sleeve in the message. It is never treated as "flatten".
 - If no model chain exists for an underlying on a day (before its IV history starts), the sleeve raises. Jacob: decide per sleeve whether to skip that market instead (configurable start dates).
 
-## 13. Open questions (decide together)
-1. **Vol horizon vs listed expiries:** the vol sleeve requires expiry == `horizon_end`, but the model chain lists monthlies only. Either the horizon snaps to the nearest monthly expiry, or we add weekly expiries (only where they really existed historically).
-2. **TQQQ splits on held options** (2017, 2018, 2021, 2022): close them before the split date, or carry adjusted contracts? Suggest closing them; the wheel rejects adjusted terms anyway.
-3. **Short ETF hedge funding:** what % of price is reserved for a short `spy`/`qqq` hedge?
-4. **Risk limits:** first numbers for net delta, net vega and short-vol caps, as placeholders.
+## 13. Decisions (agreed 2026-12-07)
+1. **Vol horizon snaps to the option.** The sleeve picks the next monthly expiry inside its DTE window first, then sets the forecast horizon to end on that expiry (`horizon_end` = that expiry). Forecast and IV are then for the same window. The model chain lists monthlies only. **Jacob:** change the vol sleeve to choose the expiry, then forecast to it.
+2. **TQQQ splits: carry adjusted contracts.** On a whole-number split (2:1, 3:1) `lifecycle.py` rescales held options the way OCC does: contracts × ratio, strike ÷ ratio, deliverable stays 100 shares, `series_id` stays `tqqq:std`, same strategy/group. Fractional or reverse splits on a held option raise (none expected).
+3. **Short ETF hedge funding: 50% of price** (Reg T initial margin), on top of the short-sale proceeds the ledger already credits. Placeholder in `Config/sleeves.yaml` under `funding`.
+4. **Risk limits (moderate placeholders, whole book, all sleeves added up)** in `Config/risk.yaml`: |net delta| ≤ 30% of NAV, |net vega| ≤ 0.5% of NAV per vol point, short-vol vega ≤ 0.4% of NAV per vol point. To be tuned, not fitted to 2008 / 2020 / 2022.
 
 ## 14. Build order
-1. Agree this doc.
+1. Agree this doc. **Done 2026-12-07.**
 2. **In parallel:**
    - Armaan: `iv_surface` + `ModelChain` + MarketBook reader
    - Jacob: `Common/instruments.py` + the `strategy_id` field + the chain-source hook

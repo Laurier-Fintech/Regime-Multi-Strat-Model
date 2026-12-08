@@ -84,25 +84,46 @@ recorded in [the 2026-11-23 release notes](SLEEVE_RELEASE_2026-11-23.md).
 
 ## Sprint 3: v2.0 (sleeves on) and tuning
 
-### Sleeves on (v2.0)
-- [ ] Handshake agreed with Jacob: [HANDSHAKE.md](HANDSHAKE.md) (context, IDs, model-priced chain, adapters, who builds what)
-- [ ] `Portfolio/snapshots.py`: Jacob's `EquityPortfolioSnapshot` from our positions / ledger (pseudocode written)
-- [ ] `Portfolio/lifecycle.py`: option expiry and assignment for the wheel (pseudocode written)
-- [ ] Simulated broker prices options from the implied-vol grid (`is_model_priced`), per-contract fees
-- [ ] Engine: build `SleeveContext` per sleeve, collect targets, pass the whole book through RiskManagement
-- [ ] Jacob: reserve sleeve, contract / funding / delta adapters, historical validation of both sleeves
-- [ ] Sleeve 3: spread sleeve
+### Handshake (Armaan + Jacob)
+- [x] Handshake agreed: [HANDSHAKE.md](HANDSHAKE.md) (context, IDs, model-priced chain, adapters, who builds what).
+      Decisions (§13): vol horizon snaps to the monthly expiry, TQQQ splits carried as adjusted contracts,
+      short ETF hedge reserve 50%, moderate whole-book risk placeholders
 
-### Tuning and model
-- [ ] Learned mood mixes from sleeve stand-in returns per mood, with caps and a pull toward equal weights
-- [ ] Tune placeholders (mixes, smoothing, band, breaker, costs). Don't fit them to 2008 / 2020 / 2022 specifically
+### Armaan: platform (in build order; ⇄ = linked to Jacob's work)
+- [ ] `Common/iv_surface.py`: the one IV source (chain, valuation, delta, Risk)
+- [ ] `Config/backtest.yaml`: `decision_time`, `market_timezone`, `option_fee_per_contract`, `option_pricing:`
+- [ ] `Backtesting/option_history.py` → `ModelChain` (⇄ Jacob's market-data adapters read it)
+- [ ] `market_book.py`: in-memory reader with `access.py`'s calls (⇄ Jacob's adapters read it)
+- [ ] SimBroker option fills (chain bid/ask, `is_model_priced`, per-contract fee) + valuation at model mid
+- [ ] `Portfolio/lifecycle.py`: expiry, assignment, exercise, split-adjusted options (⇄ needs `Common/instruments.py`)
+- [ ] `Portfolio/snapshots.py` → `PortfolioView` (⇄ Jacob's wheel reads it)
+- [ ] Engine sleeves on: vol → equity → reserve → spread (⇄ needs `build_sleeves` + adapters)
+- [ ] RiskManagement: `exposure.py`, `limits.py`, `risk_manager.py`, caps in `Config/risk.yaml` (⇄ needs `delta.py`)
+- [ ] `tests/run_v2_test.py`: full v2.0 backtest, checks + report vs v1.0 and SPY
+
+### Jacob: sleeves and adapters
+- [ ] `Common/instruments.py` (contract master), `strategy_id` on `TargetPosition`, injected chain source
+- [ ] Vol sleeve: pick the monthly expiry first, then forecast to it (§13.1)
+- [ ] `Sleeves/adapters/`: spot, funding (short ETF hedge 50%), delta; `Config/sleeves.yaml`; `Sleeves/build.py`
+- [ ] Reserve sleeve (GLD + small SPX tail puts; T-bills = unspent cash)
+- [ ] Sleeve 3: spread sleeve (tell Armaan which futures / FX series to load)
+- [ ] Historical validation of every sleeve once the engine runs them
+
+### Tuning and model (Armaan)
 - [ ] Turnover went 2.5× → 4.2× with z-scores: z-scores are relative, so a small VIX rise after a calm year reads "stressed"
+- [ ] HMM moods sit at ~0% / 100%, so the blend acts like a switch: try softened probabilities, enter/exit thresholds,
+      slower `smoothing_step` (can be done on v1 now)
+- [ ] Learned mood mixes (`target_mixes.py`) from the real sleeves' returns per mood, caps + pull toward equal weights (⇄ after v2.0)
+- [ ] Tune placeholders (mixes, smoothing, band, breaker, costs). Don't fit them to 2008 / 2020 / 2022 specifically
+- [ ] v1 stand-ins only partly match the sleeves (equity = QQQ vs a TQQQ wheel; vol stressed = VIXY vs a mostly flat sleeve);
+      judge sleeves on v2.0, not v1.0
 - [ ] Add `vix_term` back to the stress model once Bloomberg VIX3M history (2008) is loaded
 - [ ] `credit_spread_chg_20d` is a 20-*month* change in 1994–97 (Bloomberg monthly then); only matters for pre-2000 runs
 
-### Simulated-data stress test (Armaan, after v2.0 runs end to end)
+### Simulated-data stress test (Armaan, SHELVED until v2.0 runs end to end)
 Run the system on market paths it has never seen, to check it isn't just a lucky fit to 2008 / 2020 / 2022.
-- [ ] Block bootstrap first: reshuffle real history in ~1-month blocks (keeps real cross-asset links, little code)
+- [ ] Block bootstrap first: reshuffle real history in 1–3 month blocks, every series moved together
+      (keeps real cross-asset links and crisis length, little code)
 - [ ] Monte Carlo: regime-switching jump diffusion (hidden calm/stressed Markov chain; each state has its own drift,
       vol and jump rate, Merton jumps). Plain GBM won't do: it has no regimes for the HMM to find
 - [ ] Simulate everything the system reads together with the regime: SPY/QQQ/TLT/GLD, VIX, credit spread, IV grid
