@@ -38,3 +38,14 @@ class SessionCalendar:
         if len(selected) != count:
             raise ValueError("Session calendar does not cover the requested future horizon.")
         return selected
+
+    def sessions_until(self, after: date, end: date) -> int:
+        """Sessions after the decision session up to and including end.
+
+        Inverse of next_sessions: next_sessions(after, n)[-1] == end.
+        """
+        if not self.is_session(after) or not self.is_session(end):
+            raise ValueError("Both dates must be sessions in the supplied calendar.")
+        if end <= after:
+            raise ValueError("end must follow the decision session.")
+        return bisect_left(self.session_dates, end) - bisect_left(self.session_dates, after)

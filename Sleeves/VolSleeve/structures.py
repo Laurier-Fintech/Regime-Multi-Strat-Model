@@ -106,8 +106,30 @@ class OptionStructureBuilder:
         self._contract_lookup = contract_lookup
         self._market_lookup = market_lookup
         self.capital_model = capital_model
+        self.selection = config.selection
         if capital_model.base_currency != config.selection.base_currency:
             raise ValueError('Selection and capital currencies must match.')
+
+    def forecast_expiry(
+        self,
+        context: SleeveContext,
+        underlying: str,
+        option_chain: pd.DataFrame,
+    ) -> date:
+        """Earliest quoted expiry inside the DTE window with both puts and calls.
+
+        The sleeve forecasts to this expiry (horizon snaps to the option), so
+        forecast, IV and the traded structure cover the same window.
+        """
+
+        cfg = self._config
+        rows = chain_rows(option_chain, underlying, context, cfg.selection,
+                          cfg.min_dte_calendar_days, cfg.max_dte_calendar_days)
+        for expiry in sorted({r['expiry'] for r in rows}):
+            types = {r['call_put'] for r in rows if r['expiry'] == expiry}
+            if types == {'C', 'P'}:
+                return expiry
+        raise LookupError('No expiry in the DTE window quotes both puts and calls.')
 
     def build(
         self,

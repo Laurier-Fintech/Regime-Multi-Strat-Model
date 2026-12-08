@@ -16,6 +16,10 @@ costs:
   half_spread_bps: 1           # half the bid-ask spread, in basis points
   slippage_bps: 2              # extra price movement against us
 
+option_pricing:                # v2.0: options priced from the Bloomberg IV grid (Common/iv_surface.py)
+  iv_source: bloomberg         # which grid in raw.option_iv
+  iv_max_age_days: 5           # newest grid older than this (calendar days) --> error, not a silent stale vol
+
 rebalance:
   min_trade_value: 1000        # skip trades smaller than this (dollars)
 

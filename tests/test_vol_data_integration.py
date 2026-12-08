@@ -159,8 +159,9 @@ class DatabaseMetadataIntegrationTests(unittest.TestCase):
         hedge = DeltaHedger(DeltaHedgeConfig('USD', {'spx': 'canonical:hedge'}),
             lambda i, t: DeltaSnapshot(i, 'spx', t, 'USD',
                 20 if i == 'canonical:hedge' else (500 if i == 'canonical:C' else -300)))
-        sleeve = VolSleeve(VolSleeveConfig(('spx',), 22), market_data=adapter,
-            forecasters={'spx': model}, signal_generator=VolSignalGenerator(
+        # Expiry 2026-12-24 is 22 sessions out, so the 22-day model is the one used.
+        sleeve = VolSleeve(VolSleeveConfig(('spx',)), market_data=adapter,
+            forecasters={'spx': {22: model}}, calendar=calendar(), signal_generator=VolSignalGenerator(
                 VolSignalConfig(.01, .5, timedelta(days=2))), structure_builder=builder, delta_hedger=hedge)
         targets = sleeve.generate_targets(context)
         quantities = {t.instrument_id: t.target_quantity for t in targets}

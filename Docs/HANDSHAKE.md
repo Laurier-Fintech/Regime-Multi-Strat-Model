@@ -51,7 +51,7 @@ A `list[TargetPosition]`: the **complete** desired holdings for that sleeve. Omi
 `raw.option_quotes` is empty, so every historical option price is **model-priced from the Bloomberg IV grid** (`raw.option_iv`: spx, ndx, tlt, gld, tqqq; 30–180 days × 90–110% moneyness).
 
 **Armaan builds:**
-- **`Common/iv_surface.py`:** `iv(underlying, expiry, strike, as_of) -> float`. It uses the newest grid known at `as_of`, interpolates linearly in moneyness and in total variance over time, and stays flat beyond the grid edges (including under 30 days, for held options near expiry).
+- **`Common/iv_surface.py`:** `IVSurface(underlyings, start, end).iv(underlying, expiry, strike, as_of, spot) -> float` (strike can be an array; spot = the caller's price on `as_of`, which sets the moneyness). It uses the newest grid known at `as_of`, interpolates linearly in moneyness and in total variance over time, and stays flat beyond the grid edges (including under 30 days, for held options near expiry).
   - It is the **single IV source** for the chain, valuation, delta and Risk Greeks.
 - **`Backtesting/option_history.py` → `ModelChain`** with the same method the sleeves already use:
   ```python
@@ -98,7 +98,7 @@ get_snapshot(*, sleeve_id, as_of) -> EquityPortfolioSnapshot
 | Adapter | Owner | Lives in | Interface |
 |---|---|---|---|
 | Contract master | Jacob | `Common/instruments.py` | §4 |
-| IV surface | Armaan | `Common/iv_surface.py` | `iv(underlying, expiry, strike, as_of)` |
+| IV surface | Armaan | `Common/iv_surface.py` | `iv(underlying, expiry, strike, as_of, spot)` |
 | Model option chain | Armaan | `Backtesting/option_history.py` | `get_option_chain(underlying, *, as_of)` |
 | Spot (`market_lookup`) | Jacob | `Sleeves/adapters/spot.py` | `(underlying, as_of) -> MarketSnapshot`, close of D |
 | Funding (`CapitalModel` lookup) | Jacob | `Sleeves/adapters/funding.py` | `(instrument_id, as_of) -> CapitalSnapshot`, gross rules from `Config/sleeves.yaml` |
@@ -132,7 +132,7 @@ get_snapshot(*, sleeve_id, as_of) -> EquityPortfolioSnapshot
 - If no model chain exists for an underlying on a day (before its IV history starts), the sleeve raises. Jacob: decide per sleeve whether to skip that market instead (configurable start dates).
 
 ## 13. Decisions (agreed 2026-12-07)
-1. **Vol horizon snaps to the option.** The sleeve picks the next monthly expiry inside its DTE window first, then sets the forecast horizon to end on that expiry (`horizon_end` = that expiry). Forecast and IV are then for the same window. The model chain lists monthlies only. **Jacob:** change the vol sleeve to choose the expiry, then forecast to it.
+1. **Vol horizon snaps to the option.** The sleeve picks the next monthly expiry inside its DTE window first, then sets the forecast horizon to end on that expiry (`horizon_end` = that expiry). Forecast and IV are then for the same window. The model chain lists monthlies only. Done in the vol sleeve 2026-12-07 (Armaan, for Jacob): `forecasters` is now `{market: {horizon: model}}` and `VolSleeve` takes `calendar=`. **Jacob:** fit one HAR per horizon the DTE window produces, and set `min_dte_calendar_days` >= 30 (the IV adapter won't go below the 30-day tenor).
 2. **TQQQ splits: carry adjusted contracts.** On a whole-number split (2:1, 3:1) `lifecycle.py` rescales held options the way OCC does: contracts × ratio, strike ÷ ratio, deliverable stays 100 shares, `series_id` stays `tqqq:std`, same strategy/group. Fractional or reverse splits on a held option raise (none expected).
 3. **Short ETF hedge funding: 50% of price** (Reg T initial margin), on top of the short-sale proceeds the ledger already credits. Placeholder in `Config/sleeves.yaml` under `funding`.
 4. **Risk limits (moderate placeholders, whole book, all sleeves added up)** in `Config/risk.yaml`: |net delta| ≤ 30% of NAV, |net vega| ≤ 0.5% of NAV per vol point, short-vol vega ≤ 0.4% of NAV per vol point. To be tuned, not fitted to 2008 / 2020 / 2022.

@@ -209,9 +209,32 @@ def check_market_book():
         assert dict(zip(direct["series_id"], direct["dividend"])) == book.dividends(etfs, day), f"dividends differ on {day}"
 
 
+def check_iv_surface():
+    """IV surface hits the grid exactly on its points, interpolates between, stays flat past the edges, no future"""
+    from Common.iv_surface import IVSurface
+    from Data.DataBase.access import get_option_iv
+    surf = IVSurface(["spx"], date(2020, 3, 2), date(2020, 3, 31))
+    grid = get_option_iv("spx", DAY, DAY, as_of=DAY, moneyness_type="pct_spot")
+    cell = lambda t, m: grid[(grid["tenor_days"] == t) & (grid["moneyness"] == m)]["iv"].iloc[0]
+    spot = 1000.0                                     # any spot: moneyness = strike / spot
+    on = lambda days, k: surf.iv("spx", pd.Timestamp(DAY) + pd.Timedelta(days=days), k, DAY, spot)
+
+    assert np.isclose(on(30, 1000.0), cell(30, 100.0)), "30d ATM should equal the grid cell"
+    assert np.isclose(on(90, 950.0), cell(90, 95.0)), "90d 95% should equal the grid cell"
+    assert np.isclose(on(5, 1000.0), cell(30, 100.0)), "under 30 days should stay flat at the 30d vol"
+    assert np.isclose(on(30, 1300.0), cell(30, 110.0)), "past 110% should stay flat at the edge"
+    mid = on(45, 1000.0)
+    lo, hi = sorted([cell(30, 100.0), cell(60, 100.0)])
+    assert lo <= mid <= hi, f"45d ATM {mid} should sit between the 30d and 60d vols"
+    arr = surf.iv("spx", pd.Timestamp(DAY) + pd.Timedelta(days=60), np.array([950.0, 1000.0]), DAY, spot)
+    assert np.allclose(arr, [cell(60, 95.0), cell(60, 100.0)]), "array strikes should match the grid"
+    obs, _ = surf.grid_on("spx", date(2020, 3, 14))  # a Saturday --> Friday's grid, never Monday's
+    assert obs.date() == date(2020, 3, 13), f"Saturday should use Friday's grid, got {obs.date()}"
+
+
 CHECKS = [check_config, check_database, check_regime_hmm, check_allocator, check_positions,
           check_ledger_and_valuation, check_rebalancer_and_broker, check_vix_breaker, check_regime_zscores, check_splits, check_market_book,
-          check_engine]
+          check_iv_surface, check_engine]
 
 
 if __name__ == "__main__":

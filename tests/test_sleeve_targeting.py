@@ -23,6 +23,7 @@ from Sleeves.VolSleeve.delta_hedge import DeltaHedgeConfig, DeltaSnapshot, Delta
 from Sleeves.VolSleeve.signal import VolDirection, VolSignal, VolSignalConfig, VolSignalGenerator, ImpliedVolSnapshot
 from Sleeves.VolSleeve.rv_forecast import RVInputs, RVForecast, RVForecaster
 from Sleeves.VolSleeve.vol_sleeve import VolSleeveConfig, VolSleeve
+from test_vol_market_data import calendar
 
 AS_OF = datetime(2026, 11, 23, 21, tzinfo=timezone.utc)
 DAY, END = AS_OF.date(), date(2026, 12, 24)
@@ -131,9 +132,9 @@ class Setup(unittest.TestCase):
         return self.structures.build(kwargs.pop('ctx', context()), kwargs.pop('signal', self.signal()),
             kwargs.pop('quotes', chain()), horizon_end=kwargs.pop('horizon_end', END), **kwargs)
 
-    def vol(self, markets=('x',)):
-        return VolSleeve(VolSleeveConfig(markets, 22), market_data=self.data,
-            forecasters={u: FixedForecast() for u in markets},
+    def vol(self, markets=('x',), horizons=range(1, 61)):
+        return VolSleeve(VolSleeveConfig(markets), market_data=self.data,
+            forecasters={u: {h: FixedForecast() for h in horizons} for u in markets}, calendar=calendar(),
             signal_generator=VolSignalGenerator(VolSignalConfig(.02, .5, timedelta(days=1))),
             structure_builder=self.structures, delta_hedger=self.hedger)
 
@@ -370,10 +371,32 @@ class SleevePipelineTests(Setup):
         self.assertLessEqual(self.capital.required(result, AS_OF), 10000)
         self.assertEqual(self.vol().generate_targets(context(states=(0, 0, 1, 0))), [])
 
-    def test_vol_neutral_skips_chain_and_flattens(self):
+    def test_vol_neutral_reads_chain_for_expiry_and_flattens(self):
+        # The chain picks the expiry (and so the horizon) before the signal exists.
         self.iv_value = .2
         self.assertEqual(self.vol().generate_targets(context()), [])
-        self.data.get_option_chain.assert_not_called()
+        self.data.get_option_chain.assert_called_once()
+
+    def test_vol_horizon_snaps_to_chosen_expiry(self):
+        self.vol().generate_targets(context())
+        horizon = calendar().sessions_until(DAY, END)
+        self.assertEqual(calendar().next_sessions(DAY, horizon)[-1], END)
+        self.assertEqual(self.data.get_implied_vol.call_args.kwargs['horizon_trading_days'], horizon)
+
+    def test_vol_missing_horizon_model_raises(self):
+        with self.assertRaisesRegex(LookupError, 'No forecaster fitted'):
+            self.vol(horizons=(1,)).generate_targets(context())
+
+    def test_vol_iv_ending_off_expiry_raises(self):
+        self.data.get_implied_vol.side_effect = lambda u, **kw: ImpliedVolSnapshot(
+            u, AS_OF, AS_OF, kw['horizon_trading_days'], self.iv_value, horizon_end=END + timedelta(days=1))
+        with self.assertRaisesRegex(ValueError, 'chosen expiry'):
+            self.vol().generate_targets(context())
+
+    def test_forecast_expiry_picks_earliest_with_puts_and_calls(self):
+        early = chain(expiry=END - timedelta(days=7)).query("call_put == 'P'")
+        quotes = pd.concat([early, chain()], ignore_index=True)
+        self.assertEqual(self.structures.forecast_expiry(context(), 'x', quotes), END)
 
     def test_vol_multi_market_budget_is_not_reused(self):
         result = self.vol(('x', 'y')).generate_targets(context())

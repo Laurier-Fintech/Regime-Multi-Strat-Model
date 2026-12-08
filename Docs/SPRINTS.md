@@ -103,7 +103,8 @@ recorded in [the 2026-11-23 release notes](SLEEVE_RELEASE_2026-11-23.md).
 
 ### Jacob: sleeves and adapters
 - [ ] `Common/instruments.py` (contract master), `strategy_id` on `TargetPosition`, injected chain source
-- [ ] Vol sleeve: pick the monthly expiry first, then forecast to it (§13.1)
+- [x] Vol sleeve: pick the monthly expiry first, then forecast to it (§13.1; coded by Armaan, needs Jacob's review)
+- [ ] Fit one HAR per horizon in the DTE window; `min_dte_calendar_days` >= 30
 - [ ] `Sleeves/adapters/`: spot, funding (short ETF hedge 50%), delta; `Config/sleeves.yaml`; `Sleeves/build.py`
 - [ ] Reserve sleeve (GLD + small SPX tail puts; T-bills = unspent cash)
 - [ ] Sleeve 3: spread sleeve (tell Armaan which futures / FX series to load)

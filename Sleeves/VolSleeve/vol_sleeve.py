@@ -19,6 +19,7 @@ from Sleeves.VolSleeve.structures import OptionStructureBuilder
 from Sleeves.VolSleeve.delta_hedge import DeltaHedger
 from Sleeves.VolSleeve.signal import VolDirection
 from Common.targeting import combine, scaled
+from Common.calendar import SessionCalendar
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -26,10 +27,14 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True, slots=True)
 class VolSleeveConfig:
-    """Market universe and forecast horizon supplied by configuration."""
+    """Market universe supplied by configuration.
+
+    There is no fixed horizon: each day the sleeve picks the earliest listed
+    expiry inside the structure's DTE window, and the forecast horizon is the
+    trading-day count to that expiry (HANDSHAKE.md section 13.1).
+    """
 
     underlying_ids: tuple[str, ...]
-    horizon_trading_days: int
 
     def __post_init__(self) -> None:
         if not isinstance(self.underlying_ids, tuple):
@@ -44,14 +49,6 @@ class VolSleeveConfig:
 
         if len(set(self.underlying_ids)) != len(self.underlying_ids):
             raise ValueError("Underlying IDs must be unique.")
-
-        if isinstance(self.horizon_trading_days, bool) or not isinstance(
-            self.horizon_trading_days, int
-        ):
-            raise TypeError("horizon_trading_days must be an integer.")
-
-        if self.horizon_trading_days <= 0:
-            raise ValueError("horizon_trading_days must be positive.")
 
 
 # A Protocol describes the methods a supplied object must provide.
@@ -97,27 +94,38 @@ class VolSleeve(BaseSleeve):
         config: VolSleeveConfig,
         *,
         market_data: VolMarketData,
-        forecasters: Mapping[str, RVForecaster],
+        forecasters: Mapping[str, Mapping[int, RVForecaster]],
+        calendar: SessionCalendar,
         signal_generator: VolSignalGenerator,
         structure_builder: OptionStructureBuilder,
         delta_hedger: DeltaHedger,
     ) -> None:
         if not isinstance(config, VolSleeveConfig):
             raise TypeError("config must be a VolSleeveConfig.")
+        if not isinstance(calendar, SessionCalendar):
+            raise TypeError("calendar must be a SessionCalendar.")
 
-        # Each underlying needs its own model, fitted for the chosen horizon.
-        models = dict(forecasters)
+        # Each underlying needs one fitted model per trading-day horizon,
+        # because the horizon follows the chosen expiry and changes daily.
+        models = {u: MappingProxyType(dict(by_horizon)) for u, by_horizon in forecasters.items()}
         missing = set(config.underlying_ids) - set(models)
 
         if missing:
             raise ValueError(f"Missing forecasters for: {sorted(missing)}")
 
-        if any(not isinstance(model, RVForecaster) for model in models.values()):
-            raise TypeError("Every forecaster must implement RVForecaster.")
+        for underlying, by_horizon in models.items():
+            if not by_horizon:
+                raise ValueError(f"No forecaster horizons for {underlying}.")
+            for horizon, model in by_horizon.items():
+                if isinstance(horizon, bool) or not isinstance(horizon, int) or horizon <= 0:
+                    raise ValueError("Forecaster horizons must be positive integers.")
+                if not isinstance(model, RVForecaster):
+                    raise TypeError("Every forecaster must implement RVForecaster.")
 
         self._config = config
         self._market_data = market_data
         self._forecasters = MappingProxyType(models)
+        self._calendar = calendar
         self._signal_generator = signal_generator
         self._structure_builder = structure_builder
         self._delta_hedger = delta_hedger
@@ -133,21 +141,30 @@ class VolSleeve(BaseSleeve):
             return []
         capital = self._structure_builder.capital_model
         market_context = replace(context, capital_budget=context.capital_budget / len(self._config.underlying_ids))
+        day = context.as_of.astimezone(self._structure_builder.selection.market_timezone).date()
         options = []
         for underlying in self._config.underlying_ids:
+            # Horizon snaps to the option: pick the expiry, then forecast to it.
+            chain = self._market_data.get_option_chain(underlying, as_of=context.as_of)
+            expiry = self._structure_builder.forecast_expiry(context, underlying, chain)
+            horizon = self._calendar.sessions_until(day, expiry)
+            model = self._forecasters[underlying].get(horizon)
+            if model is None:
+                raise LookupError(f'No forecaster fitted for {underlying} at {horizon} trading days.')
             inputs = self._market_data.get_rv_inputs(underlying, as_of=context.as_of)
             if inputs.underlying != underlying or inputs.as_of != context.as_of:
                 raise ValueError('RV inputs must match market and decision timestamp.')
-            forecast = self._forecasters[underlying].forecast(inputs, horizon_trading_days=self._config.horizon_trading_days)
+            forecast = model.forecast(inputs, horizon_trading_days=horizon)
             iv = self._market_data.get_implied_vol(underlying, as_of=context.as_of,
-                horizon_trading_days=self._config.horizon_trading_days)
+                horizon_trading_days=horizon)
+            if iv.horizon_end != expiry:
+                raise ValueError('IV horizon must end on the chosen expiry.')
             signal = self._signal_generator.generate(context, forecast, iv)
             if signal.underlying != underlying:
                 raise ValueError('Signal market does not match configured market.')
             if signal.direction == VolDirection.NEUTRAL:
                 continue
-            chain = self._market_data.get_option_chain(underlying, as_of=context.as_of)
-            proposed = self._structure_builder.build(market_context, signal, chain, horizon_end=iv.horizon_end)
+            proposed = self._structure_builder.build(market_context, signal, chain, horizon_end=expiry)
             if not proposed:
                 continue
             # The builder emits a 1:1 two-leg structure. Size again with its

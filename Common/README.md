@@ -12,7 +12,7 @@ Think of it as the shared toolbox. Every station in the kitchen uses the same kn
 | `greeks.py` | Delta, gamma, vega, theta, rho and contract cash-delta conversion. | Implemented |
 | `targeting.py` | Shared quote/contract validation, market snapshots, gross funding reserves and grouped target checks. | Implemented; requires explicit adapters |
 | `implied_vol.py` | Infer volatility from an option's price. | Planned |
-| `vol_surface.py` | Interpolate IV across strikes and expiries. | Planned |
+| `iv_surface.py` | The one IV source: Bloomberg grid known on a day, interpolated across strikes and expiries, flat past the edges. | Implemented (Armaan) |
 | `calendar.py` | Explicit immutable session dates and next-session lookup. | Implemented; caller supplies the exchange schedule; holiday generation, expiries and rolls remain planned |
 | `instruments.py` | Shared contract master, multipliers, currencies and broker IDs. | Planned |
 | `logging_setup.py` | Shared log setup. | Planned |

@@ -1,11 +1,12 @@
 """Regime boundary checks; run with unittest discovery from the repo root."""
 
 from dataclasses import FrozenInstanceError
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from math import fsum
 import unittest
 from unittest.mock import Mock
 
+from Common.calendar import SessionCalendar
 from Sleeves.base_sleeve import SleeveContext
 from Sleeves.regime_inputs import REGIME_STATES, RegimeProbabilities
 from Sleeves.EquitySleeve.equity_sleeve import EquitySleeve, EquitySleeveConfig
@@ -173,13 +174,15 @@ class SleeveContextIntegrationTests(unittest.TestCase):
         hedger = Mock()
         hedger.base_currency = 'USD'
         vol = VolSleeve(
-            VolSleeveConfig(("spx",), 22),
-            market_data=Mock(), forecasters={"spx": Mock(spec=RVForecaster)},
+            VolSleeveConfig(("spx",)),
+            market_data=Mock(), forecasters={"spx": {22: Mock(spec=RVForecaster)}},
+            calendar=SessionCalendar((date(2026, 11, 23),)),
             signal_generator=Mock(), structure_builder=builder, delta_hedger=hedger,
         )
         context = SleeveContext(datetime.now(timezone.utc), 0, model_output())
         self.assertEqual(vol.generate_targets(context), [])
         vol._market_data.get_rv_inputs.assert_not_called()
+        vol._market_data.get_option_chain.assert_not_called()
 
 
 if __name__ == "__main__":

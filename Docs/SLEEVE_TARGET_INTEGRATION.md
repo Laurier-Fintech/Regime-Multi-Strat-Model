@@ -113,10 +113,10 @@ margin feed implemented by this task.
 3. Neutral means target **zero options and zero associated hedge**. A zero
    sleeve budget explicitly flattens without requiring fresh data. Removed
    markets also disappear from the complete desired book.
-4. Require actual quoted expiry **equal to `iv.horizon_end`** and inside DTE
-   bounds. A nearby monthly expiry does not silently substitute for a trading
-   horizon. If none exists, raise; configure an expiry-aligned horizon or later
-   build an explicitly validated expiry-specific forecasting policy.
+4. Pick the expiry first: the earliest quoted expiry inside the DTE bounds
+   with both puts and calls. The forecast horizon is the trading-day count to
+   it, so `iv.horizon_end` equals that expiry (horizon snaps to the option,
+   HANDSHAKE.md §13.1). One fitted forecaster per horizon; a missing one raises.
 5. Straddles use the common call/put strike nearest spot, ties to lower strike.
    Strangles use the strictly OTM put/call pair with smallest total distance,
    ties to lower put strike. Canonical incompatible chosen terms fail closed;

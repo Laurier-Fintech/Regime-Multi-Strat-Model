@@ -207,7 +207,17 @@ No provider ID, multiplier, currency, margin or spot is invented.
 
 Vol structures require a quoted expiry **equal to the IV/forecast horizon end**
 and within configured DTE bounds. Missing that expiry raises rather than
-substituting a different risk window. Straddles use the nearest common ATM
+substituting a different risk window.
+
+**Horizon snaps to the option (2026-12-07, HANDSHAKE.md §13.1).** `VolSleeve`
+no longer has a fixed horizon. Each day, per market, it reads the chain,
+`OptionStructureBuilder.forecast_expiry` picks the earliest expiry in the DTE
+window quoting both puts and calls, and `SessionCalendar.sessions_until`
+turns it into the horizon in trading days. Forecast, IV and structure then
+cover the same window. `forecasters` is `{market: {horizon: fitted model}}`,
+one HAR per horizon the DTE window can produce; a missing horizon raises.
+`VolSleeve` also takes `calendar=`. The IV adapter does not extrapolate below
+the shortest grid tenor (30 days), so set `min_dte_calendar_days` >= 30. Straddles use the nearest common ATM
 strike; strangles use the nearest strictly OTM put/call pair. Legs retain a
 stable group and equal signed whole-contract counts.
 
