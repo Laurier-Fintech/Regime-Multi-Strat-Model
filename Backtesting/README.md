@@ -17,7 +17,11 @@ The backtester works with the sleeves **off** (regime + allocator on plain ETFs,
 - **Run it:** `python tests/run_v1_test.py` (needs a saved regime run, see the root README). ~5 min for 2008 → today.
 - **Sleeves off stand-ins:** vol = PutWrite index in calm moods / VIXY in stressed moods (blended by P(stressed)),
   equity = QQQ, spread = long SPY / short TLT, reserve = half cash, half GLD.
-- **Not built yet (v2.0):** `margin.py`, `assignment.py`, `option_history.py` (options priced from the IV grid).
+- **Built (v2.0):** `option_history.py` → `ModelChain`: model-priced chains from the IV grid
+  (`Common/iv_surface.py` + the shared pricer), monthly expiries 7–180 days, strikes 80–120% of spot, bid/ask =
+  mid ± half-spread, every row `source="model_iv_grid"`. `get_option_chain()` for the sleeves, `quote()` for one held
+  contract. `backtest_calendar()` = real trading days + weekdays past the data end. Settings: `option_pricing:`.
+- **Not built yet (v2.0):** option fills in `sim_broker.py`, `margin.py`, `assignment.py` (lifecycle lives in Portfolio).
 
 ## Files
 | File | What it does | Complexity |

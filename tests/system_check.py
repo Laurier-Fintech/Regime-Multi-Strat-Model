@@ -232,9 +232,57 @@ def check_iv_surface():
     assert obs.date() == date(2020, 3, 13), f"Saturday should use Friday's grid, got {obs.date()}"
 
 
+def check_model_chain():
+    """Model-priced chain: passes Jacob's chain checks, put-call parity holds, quote() matches, no future"""
+    from datetime import datetime, time as dtime
+    from math import exp, log
+    from zoneinfo import ZoneInfo
+    from Backtesting.option_history import ModelChain, backtest_calendar, option_id, parse_id
+    from Common.iv_surface import IVSurface
+    from Common.targeting import SelectionPolicy, chain_rows
+    from Data.DataBase.market_book import MarketBook
+    from Sleeves.base_sleeve import SleeveContext
+    und = ["spx", "tqqq"]
+    start, end = date(2020, 2, 3), date(2020, 4, 30)
+    book = MarketBook(und, ["tbill_3m"], start, end)
+    days = sorted(book.tables["prices"]["spx"]["obs_date"].dt.date.unique())
+    mc = ModelChain(IVSurface(und, start, end), book, backtest_calendar(days))
+
+    # Jacob's own validator accepts it (dates, one source, unique contracts, no crossed quotes)
+    run = load("backtest.yaml", "run")
+    tz = ZoneInfo(run["market_timezone"])
+    as_of = datetime.combine(DAY, dtime.fromisoformat(run["decision_time"]), tzinfo=tz)
+    ctx = SleeveContext(as_of, 1000.0, {"calm-bull": .25, "calm-bear": .25, "stressed-bull": .25, "stressed-bear": .25})
+    policy = SelectionPolicy("USD", tz, 10.0, load("backtest.yaml", "costs")["option_fee_per_contract"], 10)
+    spx = mc.get_option_chain("spx", as_of=as_of)
+    assert len(chain_rows(spx, "spx", ctx, policy, 1, 400)) == len(spx), "chain_rows dropped or rejected rows"
+    assert (spx["source"] == "model_iv_grid").all() and (spx["obs_date"] == DAY).all()
+    # Good Friday 2019-04-19 was the 3rd Friday --> that month's expiry is Thursday 2019-04-18
+    open_2019 = get_prices("spy", date(2019, 3, 1), date(2019, 9, 30), as_of=date(2019, 9, 30)).index.date
+    expiries = ModelChain(None, None, backtest_calendar(open_2019))._expiries(date(2019, 3, 25))
+    assert date(2019, 4, 18) in expiries and date(2019, 4, 19) not in expiries, f"Good Friday: {expiries}"
+
+    # put-call parity (European spx): C - P = S e^-qT - K e^-rT
+    spot = book.last_prices(["spx"], DAY)["spx"][0]
+    r = log(1 + book.series("tbill_3m", DAY).iloc[-1] / 100)
+    q = load("backtest.yaml", "option_pricing")["underlyings"]["spx"]["dividend_yield"]
+    for _, c in spx[spx["call_put"] == "C"].head(20).iterrows():
+        p = spx[(spx["expiry"] == c["expiry"]) & (spx["strike"] == c["strike"]) & (spx["call_put"] == "P")].iloc[0]
+        t = (c["expiry"] - DAY).days / 365
+        assert np.isclose(c["mid"] - p["mid"], spot * exp(-q * t) - c["strike"] * exp(-r * t), atol=1e-6), "parity"
+
+    # quote() on one listed contract = the chain row; IDs round-trip
+    row = mc.get_option_chain("tqqq", as_of=DAY).iloc[5]
+    qt = mc.quote(row["contract_id"], DAY)
+    assert np.isclose(qt["mid"], row["mid"]) and np.isclose(qt["bid"], row["bid"]), "quote vs chain"
+    assert option_id(*parse_id(row["contract_id"])) == row["contract_id"]
+    assert option_id("x", date(2027, 1, 15), "P", 52.5) == "x_20270115_P_52.5"
+    assert (row["bid"] <= row["mid"] <= row["ask"])
+
+
 CHECKS = [check_config, check_database, check_regime_hmm, check_allocator, check_positions,
           check_ledger_and_valuation, check_rebalancer_and_broker, check_vix_breaker, check_regime_zscores, check_splits, check_market_book,
-          check_iv_surface, check_engine]
+          check_iv_surface, check_model_chain, check_engine]
 
 
 if __name__ == "__main__":

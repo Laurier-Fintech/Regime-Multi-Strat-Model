@@ -63,6 +63,10 @@ A `list[TargetPosition]`: the **complete** desired holdings for that sleeve. Omi
   - **Strikes:** a per-underlying grid step from config, covering roughly 80–120% of spot.
   - **Pricing:** Common pricer. Black-Scholes-Merton for spx/ndx (European), CRR for ETFs (American). Rate = `tbill_3m`, dividend yield from config.
   - **Bid/ask** = model mid ± a configured half-spread (% of mid, with a minimum tick). Every row is tagged model-priced.
+- **Built 2026-12-17** (`Backtesting/option_history.py`). Also: `quote(instrument_id, as_of)` prices one held contract
+  off the strike grid; American calls with zero dividend yield are priced with BSM (identical, never exercised early),
+  American puts with CRR (`crr_tree_steps`); `backtest_calendar(trading_days)` builds the `SessionCalendar` the engine
+  hands to the chain and the sleeves (real sessions + weekdays past the data end). Good-Friday expiries move to Thursday.
 - **SimBroker:** option buys fill at that chain's ask, sells at its bid, using the **same quotes the sleeve saw**. Fills get `is_model_priced=True`, multiplier 100, plus `costs.option_fee_per_contract`.
 - **Valuation:** held options are valued at model mid every day.
 - **One fee number:** `SelectionPolicy.fee_per_contract` and SimBroker both read `costs.option_fee_per_contract`, so sizing and fills agree.

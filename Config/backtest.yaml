@@ -9,16 +9,37 @@ run:
   starting_cash: 1000000
   sleeves_on: false            # false = ETF test (stand-in ETFs), true = Jacob's option sleeves
   regime_run_id: regime_20261126_105554          # saved regime run to reuse (regime_store); null = run the regime live (slow)
+  decision_time: "16:15"       # v2.0: sleeves decide after the close (SleeveContext.as_of)
+  market_timezone: America/New_York
 
 costs:
   commission_per_share: 0.005  # IBKR-style
   commission_min: 1.00         # per order
   half_spread_bps: 1           # half the bid-ask spread, in basis points
   slippage_bps: 2              # extra price movement against us
+  option_fee_per_contract: 0.65   # v2.0: per option contract (IBKR-style); Jacob's sizing reads the same number
 
-option_pricing:                # v2.0: options priced from the Bloomberg IV grid (Common/iv_surface.py)
+option_pricing:                # v2.0: options priced from the Bloomberg IV grid (Common/iv_surface.py, Backtesting/option_history.py)
   iv_source: bloomberg         # which grid in raw.option_iv
   iv_max_age_days: 5           # newest grid older than this (calendar days) --> error, not a silent stale vol
+  source_tag: model_iv_grid    # every model-priced quote carries this source
+  expiry_days: [7, 180]        # list monthly expiries this many calendar days out
+  strike_range_pct: [80, 120]  # strikes from 80% to 120% of spot
+  strike_steps:                # strike spacing by spot price (first band the spot is under wins)
+    - { below: 25, step: 0.5 }
+    - { below: 200, step: 1 }
+    - { below: 1000, step: 5 }
+    - { below: null, step: 25 }
+  half_spread_pct: 0.02        # bid/ask = mid -/+ max(2% of mid, min_half_spread)
+  min_half_spread: 0.05        # dollars per share
+  crr_tree_steps: 25           # American puts: CRR tree size. 25 --> 0.4 ms, <1.5% off a 2001-step tree (inside the half-spread); 101 --> 6.5 ms
+  calendar_extend_days: 190    # weekdays added after the data ends, so expiries past it are sessions
+  underlyings:                 # moves to Common/instruments.py (Jacob) once it exists
+    spx:  { exercise: european, dividend_yield: 0.015 }
+    ndx:  { exercise: european, dividend_yield: 0.008 }
+    tqqq: { exercise: american, dividend_yield: 0.0 }
+    tlt:  { exercise: american, dividend_yield: 0.035 }
+    gld:  { exercise: american, dividend_yield: 0.0 }
 
 rebalance:
   min_trade_value: 1000        # skip trades smaller than this (dollars)
